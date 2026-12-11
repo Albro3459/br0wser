@@ -8,10 +8,18 @@ Chrome keeps cookies, tabs, and other browser data in its user data directory. P
 
 ```bash
 npm install -g @albro3459/br0wser
-br0wser install --skills codex
+br0wser install --skills agents
 ```
 
-Use `claude` in place of `codex` to install the skill for Claude Code. The CLI can also run without a global install:
+`install --skills` needs exactly one target:
+
+- `agents`: Claude Code and Codex. Installs the skill at `~/.agents/skills/br0wser`, which Codex reads, and links `~/.claude/skills/br0wser` to it for Claude Code.
+- `claude`: Claude Code only. Installs the skill at `~/.claude/skills/br0wser`.
+- `codex`: Codex only. Installs the skill at `~/.agents/skills/br0wser`.
+
+Each target removes br0wser from the skill folders it doesn't use, including the old Codex location `~/.codex/skills/br0wser`. Reinstalling replaces the installed skill without a backup. Set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` to use other Claude Code or Codex folders. br0wser doesn't create those folders, so `claude` fails and `agents` skips the Claude Code link until Claude Code is set up.
+
+The CLI can also run without a global install:
 
 ```bash
 npx @albro3459/br0wser --help
@@ -108,6 +116,6 @@ Provide the [VsCodeDebugger-MCP](https://github.com/Albro3459/VsCodeDebugger-MCP
 - `open [url]` launches a browser or navigates an existing session.
 - `focus` brings the selected page forward for a user handoff.
 - `info`, `goto`, `click-text`, `click-selector`, `fill-selector`, `screenshot`, and `eval` inspect or interact with the selected page.
-- `install --skills <claude|codex>` installs the bundled agent skill.
+- `install --skills <agents|claude|codex>` installs the bundled agent skill. `agents` means both Claude Code and Codex.
 
 Use `br0wser --help` for flags and `skills/br0wser/references/` for command details and workflows.

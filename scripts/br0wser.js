@@ -25,18 +25,26 @@ const SCRIPT_DIR = path.dirname(SCRIPT_PATH);
 const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, "..");
 const BUNDLED_SKILL_ROOT = path.join(PACKAGE_ROOT, "skills", "br0wser");
 
-const getClaudeHome = () => path.join(os.homedir(), ".claude");
+const SKILL_TARGETS = ["agents", "claude", "codex"];
+
+const getClaudeHome = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
 const getCodexHome = () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
-const resolveInstalledSkillRoot = (agent) => {
-  if (agent === "claude") {
-    return path.join(getClaudeHome(), "skills", "br0wser");
-  }
-  if (agent === "codex") {
-    return path.join(getCodexHome(), "skills", "br0wser");
-  }
+const resolveSkillPaths = () => ({
+  sharedSkill: path.join(os.homedir(), ".agents", "skills", "br0wser"),
+  claudeSkill: path.join(getClaudeHome(), "skills", "br0wser"),
+  legacyCodexSkill: path.join(getCodexHome(), "skills", "br0wser"),
+});
 
-  throw new Error(`Unknown skill target: ${agent}`);
+const formatSkillTargets = () => {
+  const { sharedSkill, claudeSkill, legacyCodexSkill } = resolveSkillPaths();
+  return [
+    "Skill install targets (pick one):",
+    `  agents  Claude Code and Codex. Installs ${sharedSkill} and links ${claudeSkill} to it`,
+    `  claude  Claude Code only. Installs ${claudeSkill}`,
+    `  codex   Codex only. Installs ${sharedSkill}`,
+    `  Each target removes br0wser from the skill folders it doesn't use, including ${legacyCodexSkill}`,
+  ];
 };
 
 const formatHelp = () => {
@@ -47,7 +55,7 @@ const formatHelp = () => {
     "",
     "Usage:",
     "  br0wser [options] <command> [args]",
-    "  br0wser install --skills <claude|codex>",
+    "  br0wser install --skills <agents|claude|codex>",
     "  br0wser profile create <name>",
     "  br0wser --help",
     "  br0wser --version",
@@ -76,19 +84,15 @@ const formatHelp = () => {
     "                          Fill a matching locator",
     "  screenshot [filename]   Save a PNG in the OS temp .br0wser directory",
     "  eval <expression>       Evaluate JavaScript in the selected page",
-    "  install --skills <agent>",
-    "                          Copy the bundled skill into the selected agent skills directory",
+    "  install --skills <target>",
+    "                          Install the bundled skill. agents means both Claude Code and Codex",
     "  help                    Show this help",
     "",
     "Install flow:",
     "  1. npm install -g @albro3459/br0wser",
-    "  2. br0wser install --skills claude",
-    "     or",
-    "     br0wser install --skills codex",
+    "  2. br0wser install --skills agents",
     "",
-    "Skill install targets:",
-    `  claude: ${resolveInstalledSkillRoot("claude")}`,
-    `  codex: ${resolveInstalledSkillRoot("codex")}`,
+    ...formatSkillTargets(),
     "",
     "Bundled docs in this package:",
     `  Package README.md: ${path.join(PACKAGE_ROOT, "README.md")}`,
@@ -201,19 +205,50 @@ const copyTree = (sourceRoot, targetRoot) => {
   }
 };
 
-const installSkills = (agent) => {
+const removeSkill = (skillPath) => {
+  if (!fs.lstatSync(skillPath, { throwIfNoEntry: false })) return;
+  fs.rmSync(skillPath, { recursive: true, force: true });
+  console.log(`removed-skill=${skillPath}`);
+};
+
+const installSkills = (target) => {
   ensureBundledSkillExists();
 
-  const installedSkillRoot = resolveInstalledSkillRoot(agent);
-  fs.rmSync(installedSkillRoot, { recursive: true, force: true });
-  copyTree(BUNDLED_SKILL_ROOT, installedSkillRoot);
+  const claudeHome = getClaudeHome();
+  if (target === "claude" && !fs.existsSync(claudeHome)) {
+    throw new Error(`Claude Code home not found at ${claudeHome}. Set up Claude Code or set CLAUDE_CONFIG_DIR, then run this again.`);
+  }
 
-  console.log(`agent=${agent}`);
-  console.log(`installed-skill=${installedSkillRoot}`);
+  const { sharedSkill, claudeSkill, legacyCodexSkill } = resolveSkillPaths();
+  const installedSkill = target === "claude" ? claudeSkill : sharedSkill;
+  console.log(`target=${target}`);
+
+  // Remove before installing so a skills folder linked to another one can't delete the new copy
+  removeSkill(legacyCodexSkill);
+  if (target === "claude") removeSkill(sharedSkill);
+  if (target === "codex") removeSkill(claudeSkill);
+  if (target === "agents") fs.rmSync(claudeSkill, { recursive: true, force: true });
+
+  fs.rmSync(installedSkill, { recursive: true, force: true });
+  copyTree(BUNDLED_SKILL_ROOT, installedSkill);
+  console.log(`installed-skill=${installedSkill}`);
+
+  if (target === "agents") {
+    if (fs.existsSync(claudeSkill)) {
+      console.log(`claude-skill=${claudeSkill} already reads the shared copy through a linked skills folder`);
+    } else if (fs.existsSync(claudeHome)) {
+      fs.mkdirSync(path.dirname(claudeSkill), { recursive: true });
+      fs.symlinkSync(sharedSkill, claudeSkill, "dir");
+      console.log(`linked-skill=${claudeSkill} -> ${sharedSkill}`);
+    } else {
+      console.log(`skipped-claude-link=Claude Code home not found at ${claudeHome}. Set up Claude Code, then run this again to link the skill`);
+    }
+  }
+
   console.log(`source-skill=${BUNDLED_SKILL_ROOT}`);
   console.log(`package-readme=${path.join(PACKAGE_ROOT, "README.md")}`);
-  console.log(`skill-md=${path.join(installedSkillRoot, "SKILL.md")}`);
-  console.log(`references=${path.join(installedSkillRoot, "references")}`);
+  console.log(`skill-md=${path.join(installedSkill, "SKILL.md")}`);
+  console.log(`references=${path.join(installedSkill, "references")}`);
 };
 
 const requireArg = (value, label) => {
@@ -465,16 +500,12 @@ export async function main() {
   }
 
   if (options.command === "install") {
-    if (options.args[0] !== "--skills") {
-      throw new Error('Unknown install target. Use "br0wser install --skills <claude|codex>".');
+    const [flag, target] = options.args;
+    if (options.args.length !== 2 || flag !== "--skills" || !SKILL_TARGETS.includes(target)) {
+      throw new Error(["Choose one target: br0wser install --skills <agents|claude|codex>", "", ...formatSkillTargets()].join("\n"));
     }
 
-    const agent = options.args[1];
-    if (agent !== "claude" && agent !== "codex") {
-      throw new Error('Missing or invalid skills target. Use "br0wser install --skills <claude|codex>".');
-    }
-
-    installSkills(agent);
+    installSkills(target);
     return;
   }
 

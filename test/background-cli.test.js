@@ -38,6 +38,7 @@ test("background rejects non-browser commands without changing installed skills 
     assert.match(result.stderr, /background|browser command|Unknown command/i);
   }
   assert.equal(fs.existsSync(path.join(fixture.home, ".br0wser", "profiles", "must-not-create")), false);
+  assert.equal(fs.existsSync(path.join(fixture.home, ".agents", "skills", "br0wser")), false);
   assert.equal(fs.existsSync(path.join(fixture.home, ".codex", "skills", "br0wser")), false);
 });
 

@@ -64,6 +64,7 @@ export const makeFixture = (appName = "Chromium") => {
           env: {
             ...process.env,
             HOME: home,
+            CLAUDE_CONFIG_DIR: path.join(home, ".claude"),
             CODEX_HOME: path.join(home, ".codex"),
             BROWSER_CHROME_PATH: executable,
             BROWSER_ENDPOINT_WAIT_MS: "10000",

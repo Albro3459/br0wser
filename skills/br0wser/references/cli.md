@@ -49,7 +49,7 @@ Endpoint resolution without a named profile follows this order: `--endpoint`, `C
 - `screenshot [filename]`: save a PNG under the OS temp `.br0wser` directory. The CLI adds a timestamp and random suffix.
 - `eval <expression>`: evaluate JavaScript in the selected page and print its JSON result.
 - `profile create <name>`: create a named profile directory without launching Chrome.
-- `install --skills <claude|codex>`: copy the bundled skill into the chosen agent's skill directory.
+- `install --skills <agents|claude|codex>`: install the bundled skill. A target is required. `agents` means both Claude Code and Codex: it installs `~/.agents/skills/br0wser` and links `~/.claude/skills/br0wser` to it. `claude` installs `~/.claude/skills/br0wser`, and `codex` installs `~/.agents/skills/br0wser`. Each target removes br0wser from the skill folders it doesn't use, including `~/.codex/skills/br0wser`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` change the Claude Code and Codex folders.
 
 Use `--background` when starting a headed browser while the user works in another app. It does not force Chrome to stay behind other windows, and sites or native dialogs may still request focus. Run `focus` when the user needs to sign in or take over; pause automation until they are done. Later commands can reconnect without `--background`.
 
