@@ -57,6 +57,8 @@ export const runOk = async (env, args, options) => {
   return result;
 };
 
+export const pageState = async (fixture, name) => (await fixture.ab(name, ["eval", "document.visibilityState + ' ' + document.hasFocus()"])).result;
+
 export const field = (stdout, name) => stdout.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1];
 
 // Chrome with a mock keychain, since the real one would prompt the user under a temp HOME, and its own bundle id
@@ -195,7 +197,6 @@ ${form}`,
 <a id="blank" href="/form?from=blank" target="_blank">Blank link</a>
 <button id="open" onclick="window.open('/form?from=open')">Open window</button>
 <button id="popup" onclick="window.open('/form?from=popup', 'oauth', 'popup,width=480,height=600')">Sign in popup</button>
-<button id="focus" onclick="window.focus()">Focus window</button>
 ${form}`,
 };
 

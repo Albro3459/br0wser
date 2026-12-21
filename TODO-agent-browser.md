@@ -118,7 +118,16 @@ What these runs don't prove yet:
 - No Playwright client went through the relay
 - No page-initiated opens: `target=_blank`, `window.open` or an OAuth popup
 
-`test:browser` and `test:focus` now cover the last three, and their focus checks still need a run on an unlocked desktop.
+Rerun after the build with `test:browser`, `test:focus` and step-by-step scripts on the same Mac:
+
+| Setup | Took focus |
+| --- | --- |
+| 5 concurrent `start`s, plus a second `start` of one of them | Never |
+| Playwright through the relay: `newPage`, `goto`, `bringToFront`, click, `/json/new`, before and after a handoff | Never |
+| Through the relay after a handoff: `tab new`, tab switches, fill, click | Never |
+| Clicking a `target=_blank` link, a `window.open` button or a popup button, before any handoff | Yes, every time |
+
+Chrome shows the window for a tab or window a page opens itself, so no CDP call is involved and the relay can't stop it. The user chose to document it, and the skill tells agents to open a link's URL with `open` or `tab new` instead of clicking it. Intercepting those opens with an injected script would cost pages their `window.opener` and break OAuth popups that report back to it.
 
 ## TODO
 
@@ -129,8 +138,8 @@ What these runs don't prove yet:
 - [x] Remove the page commands and their docs, with migration notes for the ESPN skill and the CodeWarp bench
 - [x] Rewrite the skill and references. Install copies and rewrites agent-browser's references and recopies when the version changes
 - [x] Focus tests: relay rewrites, `window new` and `tab new` after a handoff, concurrent `start` of 5 sessions, a Playwright client through the relay, `target=_blank`, `window.open`, an OAuth-style popup, `document.hasFocus()` in a background window, and relay respawn. Keep `test:browser` passive and put intentional focus checks in `test:focus`
-- [ ] Decide how to handle pages a site opens itself, which bring Chrome forward. `test:browser` fails on exactly those two tests and passes the other six on an unlocked desktop
-- [ ] Run `test:focus` once that's decided
+- [x] Decide how to handle pages a site opens itself, which bring Chrome forward. Documented as a limit: the skill tells agents to open a link's URL with `open` or `tab new` instead of clicking it. The page-opened checks moved to `test:focus`
+- [x] Run `test:browser` and `test:focus` on an unlocked desktop. All 7 passive tests and both focus tests pass
 - [x] Run the relay from a sandboxed Codex command once. Fall back to launchd if it can't listen or gets killed
 - [x] CLI tests for the registry, passthrough and skill install
 - [x] Update README
@@ -156,7 +165,8 @@ What these runs don't prove yet:
 - The shared profile check runs under the starting session's lock only, so two different names started with the same folder at the same moment could both register it. Left alone, since it takes two simultaneous first starts
 - The passthrough also denies `--restore`, `--session-name` and a `batch` with no commands (it would read them from stdin), checks batch items after `--`, and skips the optional `true` or `false` after a switch when it looks for the command
 - Playwright moved to a dev dependency. Clients that used br0wser's copy depend on `playwright-core` themselves
-- Memory Saver is checked through the pref after a restart. No test discards a tab, since CDP has no call for it
+- Memory Saver is checked through the pref after Chrome quits. No test discards a tab, since CDP has no call for it
+- Pages a site opens itself bring Chrome to the front. The relay can't see them, so it's a documented limit, and agents open a link's URL themselves instead of clicking it
 
 ## Follow-up notes
 
@@ -170,7 +180,6 @@ For the agents that update these repos after the release. br0wser's PR changes n
 ## Open questions
 
 - Why Chrome ignores activation until it has been in front once is unclear. The relay covers both cases, so the answer doesn't change the design
-- Pages a site opens itself bring Chrome to the front, even before any handoff. Measured after the build: clicking a `target=_blank` link, a `window.open` button or a popup button through the relay activated Chrome every time. Chrome shows the new tab's window itself, so no CDP call is involved. Everything that goes through the relay stayed in the background, before and after a handoff: `tab new`, tab switches, fill, click, 5 parallel starts, and Playwright's `newPage`, `goto` and `bringToFront`. How to handle page-opened pages is undecided
 
 ## Review
 

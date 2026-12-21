@@ -38,6 +38,13 @@ Open `http://localhost:4848` in a T3 preview tab. The dashboard runs on the mach
 
 Every page an agent opens is its own window behind the user's windows. Pages a site opens itself land in their opener's window, like `target=_blank` links, or in a window of their own, like sign-in popups. br0wser keeps all of them rendering at full speed and reporting focus, so clicks and timers behave like they do in a front window.
 
+Chrome brings itself to the front when a page opens a tab or window, and that never goes through the relay. Instead of clicking a link that opens a new tab, read its URL and open it yourself:
+
+```bash
+br0wser research -- get attr @e4 href
+br0wser research -- tab new https://example.com/terms
+```
+
 Reuse the current page with `open <url>`. Use `tab new` only when you need a second page at once, and `tab close` the pages you opened when you're done.
 
 ## Parallel sessions

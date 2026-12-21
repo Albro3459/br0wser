@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright-core";
-import { assertNeverFrontmost, delay, field, makeFixture, startPageServer, unsupportedReason, watchFrontmost } from "./helpers.js";
+import WebSocket from "ws";
+import { assertNeverFrontmost, delay, field, makeFixture, pageState, startPageServer, unsupportedReason, watchFrontmost } from "./helpers.js";
 
-// These tests launch real Chrome windows behind the user's and only watch focus, so they can run while the user works
+// These tests launch real Chrome windows behind the user's and only watch focus, so they can run while the user works. Pages a site opens itself take focus, so those are in focus.test.js
 const skip = unsupportedReason;
 
 const isAlive = (pid) => {
@@ -32,15 +34,15 @@ const inBackground = async (action) => {
   return result;
 };
 
-const pageState = async (fixture, name) => (await fixture.ab(name, ["eval", "document.visibilityState + ' ' + document.hasFocus()"])).result;
-
-const fillQuickly = async (fixture, name, value) => {
-  const startedAt = Date.now();
-  await fixture.ab(name, ["fill", "#name", value]);
-  await fixture.ab(name, ["click", "#save"]);
-  assert.equal((await fixture.ab(name, ["get", "text", "#result"])).text, value);
-  // A hidden page took about 6 seconds per click
-  assert.ok(Date.now() - startedAt < 3000, `Filling ${value} took ${Date.now() - startedAt}ms`);
+// Straight to Chrome, skipping the relay, to get a tab hidden behind another in the same window
+const createHiddenTab = async (port, url) => {
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const socket = new WebSocket(webSocketDebuggerUrl);
+  await once(socket, "open");
+  socket.send(JSON.stringify({ id: 1, method: "Target.createTarget", params: { url, background: true } }));
+  const [reply] = await once(socket, "message");
+  socket.close();
+  return JSON.parse(reply).result.targetId;
 };
 
 const relayLog = (fixture, name) => fs.readFileSync(path.join(fixture.home, ".br0wser", "sessions", `${name}.relay.log`), "utf8");
@@ -76,28 +78,6 @@ test("a session starts in the background and agent-browser works in it", { skip 
     assert.equal(field(again.stdout, "status"), "running");
     assert.equal(Number(field(again.stdout, "chrome-pid")), pid);
     assert.match((await fixture.runOk(["list"])).stdout, /^session=work status=running chrome-pid=\d+ .* relay=up$/m);
-  });
-});
-
-test("pages a site opens itself stay visible, focused and fast", { skip }, async (t) => {
-  const fixture = makeFixture(t);
-  const pages = await startPages(t);
-  await inBackground(async (watch) => {
-    watch(Number(field((await fixture.start("popups")).stdout, "chrome-pid")));
-    for (const [button, from] of [["#blank", "blank"], ["#open", "open"], ["#popup", "popup"]]) {
-      await fixture.ab("popups", ["open", `${pages.url}/links`]);
-      await fixture.ab("popups", ["click", button]);
-      assert.equal((await fixture.ab("popups", ["get", "url"])).url, `${pages.url}/form?from=${from}`, button);
-      assert.equal(await pageState(fixture, "popups"), "visible true", button);
-      await fillQuickly(fixture, "popups", from);
-
-      // The opener is behind the new page now, and only focus emulation keeps it visible
-      await fixture.ab("popups", ["tab", "t1"]);
-      assert.equal(await pageState(fixture, "popups"), "visible true", `opener of ${button}`);
-      await fillQuickly(fixture, "popups", `opener of ${from}`);
-      const { tabs } = await fixture.ab("popups", ["tab", "list"]);
-      for (const tab of tabs.filter((candidate) => !candidate.active)) await fixture.ab("popups", ["tab", "close", tab.targetId]);
-    }
   });
 });
 
@@ -192,15 +172,15 @@ test("a session recovers from a dead relay and a crashed Chrome", { skip }, asyn
   const pages = await startPages(t);
   await inBackground(async (watch) => {
     watch(Number(field((await fixture.start("tough")).stdout, "chrome-pid")));
-    await fixture.ab("tough", ["open", `${pages.url}/links`]);
+    await fixture.ab("tough", ["open", `${pages.url}/form`]);
 
-    const { relayPid } = fixture.session("tough").runtime;
+    const { relayPid, chromePort } = fixture.session("tough").runtime;
     process.kill(relayPid, "SIGKILL");
-    await delay(200);
-    await fixture.ab("tough", ["click", "#blank"]);
+    const hidden = await createHiddenTab(chromePort, `${pages.url}/form?behind`);
+    // The new relay turns focus emulation back on, which is all that keeps the hidden tab visible
+    await fixture.ab("tough", ["tab", hidden]);
     assert.notEqual(fixture.session("tough").runtime.relayPid, relayPid);
-    // The new relay turns focus emulation back on for the opener, which is now behind the new page
-    await fixture.ab("tough", ["tab", "t1"]);
+    assert.equal((await fixture.ab("tough", ["get", "url"])).url, `${pages.url}/form?behind`);
     assert.equal(await pageState(fixture, "tough"), "visible true");
 
     const { chromePid } = fixture.session("tough").runtime;

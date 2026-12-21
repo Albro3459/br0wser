@@ -29,6 +29,8 @@ If `br0wser` isn't installed, ask the user before installing it with `npm instal
    ```
 
 4. Reuse the session's current page with `open <url>`. Open another page with `tab new` only when you need two at once. Every new page is a window of its own in the background, so close the pages you opened with `tab close` when you're done with them.
+
+   A page that opens a tab or window itself brings Chrome to the front, so don't click links that open new tabs. Read the link's URL with `get attr <ref> href` and open it with `open` or `tab new`. Sign-in popups also come forward, which is fine while the user is signing in.
 5. When you finish, leave the session running for the next task or stop it with `br0wser stop <session>`. The profile keeps its logins either way.
 
 Codex's sandbox blocks the local connections every browser tool needs, so br0wser fails there with `operation not permitted`. Run br0wser commands outside the sandbox, with escalated permissions.

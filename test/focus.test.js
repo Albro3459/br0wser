@@ -4,7 +4,9 @@ import { chromium } from "playwright-core";
 import {
   activateApplication,
   field,
+  frontmostApplication,
   makeFixture,
+  pageState,
   requireInteractiveDesktop,
   startPageServer,
   unsupportedReason,
@@ -47,15 +49,6 @@ test("focus brings the agent's page forward, and nothing after the handoff takes
     await fixture.ab("handoff", ["click", "#save"]);
     assert.equal((await fixture.ab("handoff", ["get", "text", "#result"])).text, "after handoff");
 
-    // Pages a site opens and window.focus() don't go through CDP, so the relay can't stop them
-    await fixture.ab("handoff", ["open", `${pages.url}/links`]);
-    for (const button of ["#blank", "#open", "#popup"]) {
-      await fixture.ab("handoff", ["click", button]);
-      await fixture.ab("handoff", ["tab", "t1"]);
-    }
-    // A click gives the page the user activation that window.focus() needs
-    await fixture.ab("handoff", ["click", "#focus"]);
-
     const browser = await chromium.connectOverCDP(field(started.stdout, "endpoint"));
     try {
       const page = await browser.contexts()[0].newPage();
@@ -66,4 +59,40 @@ test("focus brings the agent's page forward, and nothing after the handoff takes
       await browser.close();
     }
   });
+});
+
+const fillQuickly = async (fixture, name, value) => {
+  const startedAt = Date.now();
+  await fixture.ab(name, ["fill", "#name", value]);
+  await fixture.ab(name, ["click", "#save"]);
+  assert.equal((await fixture.ab(name, ["get", "text", "#result"])).text, value);
+  // A hidden page took about 6 seconds per click
+  assert.ok(Date.now() - startedAt < 3000, `Filling ${value} took ${Date.now() - startedAt}ms`);
+};
+
+// Chrome brings itself forward when a page opens a tab or window, which the relay can't stop
+test("pages a site opens itself, and the opener behind them, stay visible and fast", { skip: unsupportedReason }, async (t) => {
+  const original = await frontmostApplication();
+  const fixture = makeFixture(t);
+  const pages = await startPageServer();
+  t.after(async () => {
+    await pages.close();
+    await activateApplication(original.pid);
+  });
+
+  await fixture.start("popups");
+  for (const [button, from] of [["#blank", "blank"], ["#open", "open"], ["#popup", "popup"]]) {
+    await fixture.ab("popups", ["open", `${pages.url}/links`]);
+    await fixture.ab("popups", ["click", button]);
+    assert.equal((await fixture.ab("popups", ["get", "url"])).url, `${pages.url}/form?from=${from}`, button);
+    assert.equal(await pageState(fixture, "popups"), "visible true", button);
+    await fillQuickly(fixture, "popups", from);
+
+    // The opener is behind the new page now, and only focus emulation keeps it visible
+    await fixture.ab("popups", ["tab", "t1"]);
+    assert.equal(await pageState(fixture, "popups"), "visible true", `opener of ${button}`);
+    await fillQuickly(fixture, "popups", `opener of ${from}`);
+    const { tabs } = await fixture.ab("popups", ["tab", "list"]);
+    for (const tab of tabs.filter((candidate) => !candidate.active)) await fixture.ab("popups", ["tab", "close", tab.targetId]);
+  }
 });

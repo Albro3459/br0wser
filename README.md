@@ -63,6 +63,8 @@ Chrome still comes forward when a client asks it to, like agent-browser's `windo
 - Clients need flattened CDP sessions, which Playwright, Puppeteer and agent-browser use. `Target.sendMessageToTarget` gets an error
 - Its log never includes URLs, since pairing links are credentials
 
+One case still takes focus: a page that opens a tab or window itself, like a `target=_blank` link, `window.open` or a sign-in popup. Chrome brings itself forward for those without any CDP call, so the relay can't stop it. The skill tells agents to open a link's URL with `open` or `tab new` instead of clicking it.
+
 The relay keeps the same port across Chrome restarts. If it dies, the next br0wser command starts it again. If another program took its port, br0wser moves the relay to a free port and `start` prints the new endpoint. agent-browser runs in its own `br0wser` namespace, so its sessions don't mix with sessions you run with agent-browser directly.
 
 br0wser launches Chrome with your keychain, so profiles keep their saved logins. agent-browser's own launch uses a mock keychain, which can't read cookies a real Chrome saved.
