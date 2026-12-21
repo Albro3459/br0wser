@@ -50,7 +50,7 @@ A small local proxy in front of each browser's debugging port. Every tool connec
 - `Browser.close`: answers without forwarding, so no client can kill a persistent session
 - HTTP `/json/activate/<id>`: answers without forwarding. `/json/new` creates the page the same way as `Target.createTarget`
 
-Each new page gets its own window so it stays visible to Chrome. Only agents use these browsers, so the extra windows don't matter. A background tab in an existing window reports `hidden`, and a click there took about 6 seconds. Tabs a page opens itself (`target=_blank`, `window.open`) still land in the opener's window. The relay keeps its own connection to the browser, watches for page targets that share a window, and turns on `Emulation.setFocusEmulationEnabled` for them. That one call is all agent-browser's `tab keep live` does.
+Each new page gets its own window so it stays visible to Chrome. Only agents use these browsers, so the extra windows don't matter. A background tab in an existing window reports `hidden`, and a click there took about 6 seconds. Tabs a page opens itself (`target=_blank`, `window.open`) still land in the opener's window and hide it. A `window.open` with popup features, like an OAuth popup, gets its own window. The relay keeps its own connection to the browser, watches for page targets that share a window, and turns on `Emulation.setFocusEmulationEnabled` for them. That one call is all agent-browser's `tab keep live` does.
 
 Safety and upkeep:
 
@@ -61,7 +61,7 @@ Safety and upkeep:
 - A respawned relay reads the current targets and turns focus emulation back on, since emulation ends with the connection that set it
 - Relays are child processes, unlike Chrome, which launchd owns. If a sandboxed agent command (Codex) can't listen or kills the relay when it exits, run relays under launchd instead
 
-The relay works for any CDP client, so Playwright scripts like the CodeWarp bench and the ESPN capture script get the same guarantee.
+The relay works for any CDP client that uses flattened sessions, so Playwright scripts like the CodeWarp bench and the ESPN capture script get the same guarantee.
 
 ### agent-browser
 
@@ -118,26 +118,59 @@ What these runs don't prove yet:
 - No Playwright client went through the relay
 - No page-initiated opens: `target=_blank`, `window.open` or an OAuth popup
 
+`test:browser` and `test:focus` now cover the last three, and their focus checks still need a run on an unlocked desktop.
+
 ## TODO
 
 - [x] Fable reviews this plan. Resolve real objections before implementation
-- [ ] Session registry with `start`, `list`, `stop` and `focus`, a per-name lock, dynamic ports from `DevToolsActivePort`, and stale lock handling
-- [ ] Relay in its own module with the rewrites, Host and Origin checks, focus emulation for shared-window tabs, and respawn from the passthrough
-- [ ] `<name> -- <args>` passthrough to the pinned agent-browser with the namespace and denylist
-- [ ] Remove the page commands and their docs, with migration notes for the ESPN skill and the CodeWarp bench
-- [ ] Rewrite the skill and references. Install copies and rewrites agent-browser's references and recopies when the version changes
-- [ ] Focus tests: relay rewrites, `window new` and `tab new` after a handoff, concurrent `start` of 5 sessions, a Playwright client through the relay, `target=_blank`, `window.open`, an OAuth-style popup, a discarded tab, `document.hasFocus()` in a background window, and relay respawn. Keep `test:browser` passive and put intentional focus checks in `test:focus`
-- [ ] Run the relay from a sandboxed Codex command once. Fall back to launchd if it can't listen or gets killed
-- [ ] CLI tests for the registry, passthrough and skill install
-- [ ] Update README
-- [ ] Bump the version and check `br0wser --version`. Publishing is a remote action, so ask first
-- [ ] Ask the user before adding the br0wser line to global or project instructions
-- [ ] Follow-up in FantasyFootball, which runs on the other Mac: move the ESPN skill to `br0wser espn -- eval ...`
-- [ ] Follow-up in CodeWarp: the bench uses `br0wser start` or depends on `playwright-core` itself, plus a testing skill that signs sessions in with pairing links
+- [x] Session registry with `start`, `list`, `stop` and `focus`, a per-name lock, dynamic ports from `DevToolsActivePort`, and stale lock handling
+- [x] Relay in its own module with the rewrites, Host and Origin checks, focus emulation for shared-window tabs, and respawn from the passthrough
+- [x] `<name> -- <args>` passthrough to the pinned agent-browser with the namespace and denylist
+- [x] Remove the page commands and their docs, with migration notes for the ESPN skill and the CodeWarp bench
+- [x] Rewrite the skill and references. Install copies and rewrites agent-browser's references and recopies when the version changes
+- [x] Focus tests: relay rewrites, `window new` and `tab new` after a handoff, concurrent `start` of 5 sessions, a Playwright client through the relay, `target=_blank`, `window.open`, an OAuth-style popup, `document.hasFocus()` in a background window, and relay respawn. Keep `test:browser` passive and put intentional focus checks in `test:focus`
+- [ ] Decide how to handle pages a site opens itself, which bring Chrome forward. `test:browser` fails on exactly those two tests and passes the other six on an unlocked desktop
+- [ ] Run `test:focus` once that's decided
+- [x] Run the relay from a sandboxed Codex command once. Fall back to launchd if it can't listen or gets killed
+- [x] CLI tests for the registry, passthrough and skill install
+- [x] Update README
+- [x] Bump the version to 0.2.0 and check `br0wser --version`. Publishing is a remote action, so ask first
+- [ ] After the release: the user adds the br0wser line to their global or project instructions. br0wser's PR doesn't touch them
+- [ ] After the release: FantasyFootball and CodeWarp move to the new commands. See the follow-up notes below. br0wser's PR doesn't touch those repos
+
+## How the build differs from the plan
+
+- The relay turns on focus emulation for every page, since it can't tell from CDP which pages share a window. Attach sessions skip it, because the user drives that browser
+- The relay port is picked once at registration. If another process takes it, the next respawn moves the session to a free port and saves it
+- Install doesn't rewrite agent-browser's docs. `npm run docs:sync` generates `references/agent-browser/` at dev time and the result is committed with agent-browser's Apache license. `npm test` fails when the committed copy is out of date. Install only copies the skill folder
+- The passthrough doesn't force an empty agent-browser config, so the user's config and plugins still load. Flags on the command line win over config defaults, so the session's `--cdp` and `--session` still apply
+- The denylist also covers `--session`, `--namespace`, `-p`, `quit --all`, `exit --all`, and denied commands inside `batch`
+- Codex's default sandbox denies listening, outbound localhost connections and Unix socket binds, so no browser tool works inside it, and launchd wouldn't help. The skill tells agents to run br0wser outside the sandbox. Outside it, the relay and Chrome survive a kill of the starter's process group, so launchd isn't needed
+- `start <name> --attach <port>` registers a browser someone else launched, like a debugger's Chrome. br0wser never quits it. `start` also adopts a Chrome that already has the profile open with a debugging port and reports `status=adopted`
+- Old flags and page commands fail with a message that names the new command
+- The relay also refuses HTTP requests a browser marks as coming from a web page (`Origin`, or `Sec-Fetch-Site` other than `none`), and opens `/json/new` pages only for `PUT`, like Chrome. It reads `/json/<command>/<id>` paths the way Chrome does, so `/json/new/` gets the same handling
+- The relay parses every text frame, so a method name written with JSON escapes is still caught. Legacy `Target.sendMessageToTarget` gets an error instead of being unwrapped, since commands inside it would skip the relay's checks and no current client sends it
+- A relay exits once the registry moves its session to another port, so a respawn can't leave an old relay running
+- `start` refuses a profile folder another session uses, and Chrome's default profile folder, where Chrome ignores the debugging port
+- A session lock older than 3 minutes counts as stale even when its pid is alive, since that pid was reused
+- The shared profile check runs under the starting session's lock only, so two different names started with the same folder at the same moment could both register it. Left alone, since it takes two simultaneous first starts
+- The passthrough also denies `--restore`, `--session-name` and a `batch` with no commands (it would read them from stdin), checks batch items after `--`, and skips the optional `true` or `false` after a switch when it looks for the command
+- Playwright moved to a dev dependency. Clients that used br0wser's copy depend on `playwright-core` themselves
+- Memory Saver is checked through the pref after a restart. No test discards a tab, since CDP has no call for it
+
+## Follow-up notes
+
+For the agents that update these repos after the release. br0wser's PR changes neither.
+
+- Install: `npm install -g @albro3459/br0wser@0.2.0`, then `br0wser install --skills agents`
+- FantasyFootball: register the existing ESPN profile once with `br0wser start espn --user-data-dir <ESPN profile folder>`. Replace `br0wser eval ...` and the other page commands with `br0wser espn -- eval ...`, `br0wser espn -- open <url>`, `br0wser espn -- get text <selector>` and so on. Sign-in uses `br0wser focus espn`. Scripts that used `--endpoint` connect to the `endpoint=` line from `br0wser start espn`
+- CodeWarp: register one session per test slot (`br0wser start codewarp-1` to `codewarp-8`). The bench connects Playwright with `chromium.connectOverCDP` to each slot's `endpoint=` and adds `playwright-core` to its own dependencies. Sessions sign in with a pairing link from `t3 auth pairing create`, opened with `br0wser codewarp-1 -- open <link>`
+- Both: agents run br0wser outside the Codex sandbox, reuse the current page with `open`, and close pages they opened with `tab close`
 
 ## Open questions
 
 - Why Chrome ignores activation until it has been in front once is unclear. The relay covers both cases, so the answer doesn't change the design
+- Pages a site opens itself bring Chrome to the front, even before any handoff. Measured after the build: clicking a `target=_blank` link, a `window.open` button or a popup button through the relay activated Chrome every time. Chrome shows the new tab's window itself, so no CDP call is involved. Everything that goes through the relay stayed in the background, before and after a handoff: `tab new`, tab switches, fill, click, 5 parallel starts, and Playwright's `newPage`, `goto` and `bringToFront`. How to handle page-opened pages is undecided
 
 ## Review
 
