@@ -78,7 +78,7 @@ The relay works for any CDP client, so Playwright scripts like the CodeWarp benc
 - T3 tells agents to use its preview browser unless the user asks otherwise, and a skill description can't outweigh that. A line in the global or project instructions that names br0wser for persistent, background and signed-in browsing counts as the user asking
 - Install copies agent-browser's `skill-data/core` references from the pinned dependency into `references/agent-browser/`. It rewrites `agent-browser <command>` to `br0wser <name> -- <command>` and drops the sections that conflict with br0wser: installing, sessions, profiles, connecting and closing. agent-browser's own skill isn't installed, since it tells agents to run `agent-browser` directly and skip the relay
 - Install copies the skill to `~/.agents/skills/br0wser` and links `~/.claude/skills/br0wser` to it. Global installs live under a folder with a random id that may change on upgrade, so linking into the package could break. br0wser recopies the skill when the installed copy's version is behind, through a temp folder and a rename, since several agents may trigger it at once
-- The ESPN skill tells agents to `stop` the session after a capture. The profile keeps the login, and a page left running for weeks with throttling off drains the battery
+- Agents decide whether to `stop` a session when they finish. The profile keeps the login either way
 - Sign-ins that need native UI, like passkeys, file pickers or `<select>` menus, use `focus` locally. The dashboard only streams page pixels
 - Project skills stay in their projects and name the br0wser session they use: ESPN in FantasyFootball, CodeWarp testing in CodeWarp
 
@@ -131,13 +131,12 @@ What these runs don't prove yet:
 - [ ] Update README
 - [ ] Bump the version and check `br0wser --version`. Publishing is a remote action, so ask first
 - [ ] Ask the user before adding the br0wser line to global or project instructions
-- [ ] Follow-up in FantasyFootball, which runs on the other Mac: move the ESPN skill to `br0wser espn -- eval ...` and stop the session after a capture
+- [ ] Follow-up in FantasyFootball, which runs on the other Mac: move the ESPN skill to `br0wser espn -- eval ...`
 - [ ] Follow-up in CodeWarp: the bench uses `br0wser start` or depends on `playwright-core` itself, plus a testing skill that signs sessions in with pairing links
 
 ## Open questions
 
 - Why Chrome ignores activation until it has been in front once is unclear. The relay covers both cases, so the answer doesn't change the design
-- Focus emulation keeps a shared-window tab at full speed for as long as the relay holds it. The reviewer suggested holding it only while a client is connected, with br0wser passing `--idle-timeout` (like 10 minutes) so attached daemons disconnect. That resets `t<N>` tab ids after idle. Stopping sessions after a capture handles battery for now, so this waits until it's needed
 
 ## Review
 
