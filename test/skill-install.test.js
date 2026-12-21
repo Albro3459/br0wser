@@ -3,15 +3,22 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = path.join(packageRoot, "scripts", "br0wser.js");
 const bundledSkillMd = fs.readFileSync(path.join(packageRoot, "skills", "br0wser", "SKILL.md"), "utf8");
+const { version } = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
+
+const homes = [];
+after(() => {
+  for (const home of homes) fs.rmSync(home, { recursive: true, force: true });
+});
 
 const makeHome = ({ claude = true, codex = true } = {}) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "br0wser-skill-install-"));
+  homes.push(home);
   if (claude) fs.mkdirSync(path.join(home, ".claude"));
   if (codex) fs.mkdirSync(path.join(home, ".codex"));
   return home;
@@ -72,7 +79,9 @@ const assertCopy = (directory) => {
   assert.ok(fs.lstatSync(directory).isDirectory(), `${directory} should be a real folder`);
   assert.equal(fs.readFileSync(path.join(directory, "SKILL.md"), "utf8"), bundledSkillMd);
   assert.ok(fs.existsSync(path.join(directory, "references", "cli.md")));
+  assert.ok(fs.existsSync(path.join(directory, "references", "agent-browser", "core.md")));
   assert.ok(fs.existsSync(path.join(directory, "agents", "openai.yaml")));
+  assert.equal(fs.readFileSync(path.join(directory, ".br0wser-version"), "utf8").trim(), version);
 };
 
 const assertLink = (link, target) => {
@@ -277,7 +286,32 @@ test("help says agents means both Claude Code and Codex and shows the configured
   const result = run(home, ["--help"], { CLAUDE_CONFIG_DIR: claudeHome });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /install --skills <agents\|claude\|codex>/);
-  assert.match(result.stdout, /agents means both Claude Code and Codex/);
+  assert.match(result.stdout, /agents\s+Claude Code and Codex/);
   assert.ok(result.stdout.includes(path.join(claudeHome, "skills", "br0wser")));
   assert.ok(result.stdout.includes(path.join(home, ".agents", "skills", "br0wser")));
+});
+
+test("any command refreshes installed copies that are behind, and leaves other copies alone", () => {
+  const home = makeHome();
+  const skills = skillPaths(home);
+  installOk(home, "agents");
+  fs.writeFileSync(path.join(skills.shared, ".br0wser-version"), "0.0.1\n");
+  fs.writeFileSync(path.join(skills.shared, "SKILL.md"), "old");
+  fs.writeFileSync(path.join(skills.shared, "leftover.md"), "old");
+
+  const result = run(home, ["list"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /updated its skill/);
+  assertCopy(skills.shared);
+  assertLink(skills.claude, skills.shared);
+  assert.equal(exists(path.join(skills.shared, "leftover.md")), false);
+
+  // Newer copies and copies br0wser didn't install stay as they are
+  fs.writeFileSync(path.join(skills.shared, ".br0wser-version"), "999.0.0\n");
+  fs.writeFileSync(path.join(skills.shared, "SKILL.md"), "newer");
+  writeSkill(path.join(home, "claude-only", "skills", "br0wser"), "hand made");
+  const again = run(home, ["list"], { CLAUDE_CONFIG_DIR: path.join(home, "claude-only") });
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(fs.readFileSync(path.join(skills.shared, "SKILL.md"), "utf8"), "newer");
+  assert.equal(fs.readFileSync(path.join(home, "claude-only", "skills", "br0wser", "SKILL.md"), "utf8"), "hand made");
 });

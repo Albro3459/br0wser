@@ -1,81 +1,97 @@
 # Workflows
 
-## Reuse a named session
+## Keep a login
 
-Create a profile when a new dedicated browser session is intended. Then pass the same name and port on later commands:
-
-```bash
-br0wser profile create research
-br0wser --profile research --chrome-port 9223 --background open https://example.com
-br0wser --profile research --chrome-port 9223 info
-br0wser --profile research --chrome-port 9223 --page-url example.com click-selector 'button[aria-label="Continue"]'
-br0wser --profile research --chrome-port 9223 --page-url example.com eval "location.href"
-```
-
-Use headed Chrome when a person needs to sign in. Login and MFA state stays in Chrome's profile directory. A later browser launch may still require sign-in again if the site session expires.
-
-For a handoff while the user works in another app, launch headed Chrome with `--background`. When they need to sign in or inspect the page, run `focus` for that page and pause browser actions until they are done:
+A session's profile keeps cookies and site data like a normal Chrome profile, so a site stays signed in until its own session expires. Sign in once, then reuse the session by name:
 
 ```bash
-br0wser --profile research --chrome-port 9223 --page-url example.com focus
+br0wser start espn
+br0wser espn -- open https://fantasy.espn.com
+br0wser espn -- snapshot -i
 ```
 
-Continue with the same profile and port after the handoff. `--background` is supported on macOS. It avoids requesting focus when launching Chrome or creating a page when none exists. Chrome can still come forward if the user activates it or a site or native dialog requests focus. Do not combine it with `--headless`. Existing sessions keep their launch settings.
-
-Named profiles resolve under `~/.br0wser/profiles/` and currently work on macOS. On reconnect, br0wser verifies that the browser on the port owns the profile directory before using existing pages. The check opens no tab and does not verify which account a website has signed in.
-
-If a named profile is missing, create it explicitly. If its directory has Chrome singleton entries while the requested port is free, br0wser stops to avoid Chrome forwarding a launch request into another session. Check the intended browser and port before retrying. If Chrome crashed and nothing is running on the profile, delete `SingletonLock`, `SingletonSocket`, and `SingletonCookie` from the profile directory.
-
-## Use an existing browser
-
-For an existing browser whose connection is documented by the project, pass its local port:
+If the page shows a login form, hand off to the user. A project can keep a profile it already signed in by passing its folder the first time:
 
 ```bash
-br0wser --chrome-port <port> info
-br0wser --chrome-port <port> --page-url <url-fragment> eval "location.href"
+br0wser start espn --user-data-dir ~/.config/espn-fantasy/chrome
 ```
 
-Without `--profile`, `open` and attach behavior remain unchanged. Use `--endpoint` for a direct CDP endpoint or `--user-data-dir` when launching with a caller-managed directory. Named profiles cannot be combined with either option.
+## Hand off to the user
 
-## Share a debugger session
-
-A browser started by VS Code or another debugger can also be used by br0wser when its local CDP port is known. Inspect pages first, then act on the debugger-owned page when the task needs it:
+On this Mac:
 
 ```bash
-br0wser --chrome-port <port> info
-br0wser --chrome-port <port> --page-url localhost:4200 eval "location.href"
-br0wser --chrome-port <port> --page-url localhost:4200 screenshot debug-session.png
+br0wser focus espn
 ```
 
-Keep interactions on the intended page. If an action stalls, check whether execution is paused at a breakpoint.
+Then ask the user to sign in or finish MFA and tell you when they're done. Don't run commands in the session meanwhile. When they're back, continue with a fresh `snapshot`.
+
+From T3 Code in a browser or on another machine, use the agent-browser dashboard. It streams the session's page and accepts clicks and typing:
+
+```bash
+br0wser espn -- dashboard start
+```
+
+Open `http://localhost:4848` in a T3 preview tab. The dashboard runs on the machine that runs br0wser, and T3's preview loads that machine's localhost. Stop it with `br0wser espn -- dashboard stop`. Passkeys, file pickers and native menus don't stream, so those need `focus` on the Mac.
+
+## Pages and windows
+
+Every page an agent opens is its own window behind the user's windows. Pages a site opens itself land in their opener's window, like `target=_blank` links, or in a window of their own, like sign-in popups. br0wser keeps all of them rendering at full speed and reporting focus, so clicks and timers behave like they do in a front window.
+
+Reuse the current page with `open <url>`. Use `tab new` only when you need a second page at once, and `tab close` the pages you opened when you're done.
+
+## Parallel sessions
+
+Give each parallel job its own session. Each gets its own Chrome and profile:
+
+```bash
+for slot in 1 2 3 4 5; do br0wser start "app-$slot" & done; wait
+br0wser app-1 -- open http://localhost:3000
+br0wser app-2 -- open http://localhost:3000
+```
+
+Two sessions can't share a profile, since Chrome locks it. To sign several sessions in:
+
+- Keep a profile per slot that stays signed in between runs
+- Or sign one session in, save its state, and load it in the others:
+
+  ```bash
+  br0wser app-1 -- state save ~/.br0wser/app-auth.json
+  br0wser app-2 -- state load ~/.br0wser/app-auth.json
+  ```
+
+State files hold session tokens. Keep them under `~/.br0wser`, out of the repo and shared temp folders.
+
+## Playwright and other CDP clients
+
+`br0wser start <session>` prints the relay's `endpoint`. Connect there:
+
+```js
+const browser = await chromium.connectOverCDP("http://127.0.0.1:59063");
+const page = browser.contexts()[0].pages()[0];
+```
+
+Run `br0wser start <session>` before each run: it starts Chrome or the relay if either stopped. The relay keeps new pages in background windows and ignores `bringToFront` and `Browser.close`, so a script can't take focus or quit the session. `browser.close()` only disconnects.
+
+Never connect to Chrome's own debugging port. Pages opened there take focus.
+
+## Share a debugger's browser
+
+For a Chrome that VS Code or another debugger started with `--remote-debugging-port`:
+
+```bash
+br0wser start debug --attach 9222
+br0wser debug -- tab list
+br0wser debug -- snapshot -i
+```
+
+br0wser never launches or quits that browser, and `stop` leaves it running. If a command stalls, check whether the debugger paused at a breakpoint.
 
 ## Troubleshooting
 
-When a selector times out, look at the page before changing the selector:
-
-```bash
-br0wser --chrome-port <port> info
-br0wser --chrome-port <port> --page-url <url-fragment> screenshot selector-timeout.png
-br0wser --chrome-port <port> --page-url <url-fragment> eval "Array.from(document.querySelectorAll('input,button')).map((el, index) => ({ index, tag: el.tagName, text: el.textContent?.trim() || '', name: el.getAttribute('name'), id: el.id, placeholder: el.getAttribute('placeholder') }))"
-br0wser --chrome-port <port> --page-url <url-fragment> click-selector '<real-selector>'
-```
-
-When a field still looks empty after `fill-selector`, or validation waits for the input to lose focus, read the value back and blur the page:
-
-```bash
-br0wser --chrome-port <port> --page-url <url-fragment> eval "document.querySelector('<selector>').value"
-br0wser --chrome-port <port> --page-url <url-fragment> click-selector 'body'
-```
-
-- If a click prints success but the page seems unchanged, verify with `info` or `eval "location.href"`.
-- If a repeated label such as `Continue` is ambiguous, switch from `click-text` to `click-selector`.
-- Prefer stable hooks such as `data-test`, `aria-label`, `href`, or placeholders over repeated text.
-- If a command stalls during a debug run, a breakpoint may have paused the page.
-
-## Notes
-
-- `open` is headed by default. Put `--headless` before `open` when a visible window is not needed.
-- `info` lists pages. `--page-url` chooses the first URL substring match and falls back to the first page when none matches.
-- `screenshot` writes to `<os temp directory>/.br0wser/` and appends a timestamp and random suffix to the supplied filename.
-- After route-changing actions, verify the URL or page state.
-- Commands disconnect after each action. Leave Chrome open to retain its session.
+- `operation not permitted` or `EPERM`: Codex's sandbox blocks local ports and sockets, which br0wser, agent-browser and Chrome's debugging port all need. Run the command outside the sandbox, with escalated permissions. The relay and Chrome keep running after that command ends
+- `No session named "x"`: run `br0wser start x` once. br0wser won't run commands in a name it never registered, so a typo can't open a blank profile
+- `Chrome pid N is using <profile> without a debugging port`: a Chrome that br0wser didn't start has the profile open, maybe the user's own. Ask the user to quit it
+- A session that won't start: check `~/.br0wser/sessions/<session>.relay.log`, then `br0wser list`
+- `Session name ... is too long for agent-browser's socket path`: pick a shorter name
+- agent-browser errors like `Failed to connect`: run `br0wser <session> -- doctor`
