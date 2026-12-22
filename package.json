@@ -1,17 +1,17 @@
 {
   "name": "@albro3459/br0wser",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "author": "Albro3459",
   "license": "MIT",
   "type": "module",
-  "description": "Small agent-focused CLI for launching and reconnecting to persistent Chrome sessions",
+  "description": "Background, persistent Chrome sessions for agents, driven by agent-browser",
   "keywords": [
+    "agent-browser",
     "browser",
     "cdp",
     "chrome",
-    "chromium",
     "cli",
-    "playwright"
+    "agents"
   ],
   "files": [
     "scripts",
@@ -20,7 +20,8 @@
     "NOTICE.txt"
   ],
   "dependencies": {
-    "playwright": "^1.40.0"
+    "agent-browser": "0.45.1",
+    "ws": "^8.23.4"
   },
   "bin": {
     "br0wser": "scripts/br0wser.js"
@@ -28,9 +29,16 @@
   "scripts": {
     "version:update": "npm version patch --no-git-tag-version",
     "deploy": "npm publish --access=public",
-    "test": "node --test test/profile-cli.test.js test/profile-verification.test.js test/background-cli.test.js test/skill-install.test.js",
-    "test:browser": "node --test test/background-browser.test.js",
-    "test:focus": "node --test --test-concurrency=1 test/focus-browser.test.js test/profile-browser.test.js",
-    "check": "node --check scripts/br0wser.js && node --check scripts/profiles.js"
+    "docs:sync": "node tools/sync-agent-browser-docs.js",
+    "test": "node --test test/cli.test.js test/relay.test.js test/skill-install.test.js test/docs.test.js",
+    "test:browser": "node --test --test-concurrency=1 test/browser.test.js",
+    "test:focus": "node --test --test-concurrency=1 test/focus.test.js",
+    "check": "for file in scripts/*.js tools/*.js; do node --check \"$file\" || exit 1; done"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

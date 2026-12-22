@@ -1,1 +1,3 @@
-Custom skill for an Agent to use a persistent Chrome/Chromium browser with playwright and join/re-join an active browser session
+br0wser gives agents persistent, background Chrome sessions and runs agent-browser in them.
+
+skills/br0wser/references/agent-browser holds docs adapted from agent-browser (https://github.com/vercel-labs/agent-browser), licensed under the Apache License 2.0. Its license is in that folder.

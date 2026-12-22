@@ -1,38 +1,58 @@
 ---
 name: "br0wser"
-description: "Use when a task needs to launch Chrome/Chromium or reconnect to a persistent Chrome/Chromium session over CDP, including a browser started by a debugger. Optional named profiles reuse browser data across tasks."
+description: "Use for browser work that needs a persistent or signed-in session, a browser that stays open between turns or threads, headed Chrome that works in the background without taking focus, or several browser sessions at once, like parallel web app tests. Also for joining a browser a debugger started. Runs agent-browser commands in named Chrome sessions."
 ---
 
 # br0wser
 
-Use this skill when a task needs a browser session to persist across commands or when an agent must reconnect to a browser already in use. Chrome retains cookies, tabs, and site state in its user data directory. Debugging is one use case; ordinary browsing, research, and local development also fit.
+br0wser keeps named Chrome sessions for agents. Each session is a headed Chrome with its own profile, so logins survive restarts. It runs behind the user's windows and never takes focus, and it keeps running after your turn ends, so any thread can come back to it by name. agent-browser does the page work: snapshots with refs, clicks, typing, waits, tabs, screenshots, network and console.
 
-If the CLI is unavailable, install it once with `npm install -g @albro3459/br0wser`. The package includes Playwright; a separate global Playwright command is unnecessary. Launching requires an available browser binary, either Playwright’s installed Chromium or an executable supplied by `BROWSER_CHROME_PATH`.
+If `br0wser` isn't installed, ask the user before installing it with `npm install -g @albro3459/br0wser`.
 
 ## Workflow
 
-1. Read the project instructions for the intended profile or data directory, port, and page.
-2. Use `info` to inspect an existing session. Use `open` when the browser needs to launch or navigate.
-3. For a new named session, create its profile once. Pass the same profile and port on every later command.
-4. Check the page list, choose the intended page, and verify important changes after navigation or interaction.
-5. Use `--background` on macOS when launching a headed browser while the user works in another app.
-6. For sign-in or MFA, run `focus` on the intended page and pause automation while the user takes over. Resume on the same browser session when they are done.
-7. Leave the browser running between commands.
+1. Pick a session name. Use the one the project's instructions name, like `espn`. Otherwise use a short name for the task, and reuse it for later work on the same site. `br0wser list` shows existing sessions.
+2. Start it. The first start registers the name and creates its profile at `~/.br0wser/profiles/<session>`. Later starts reuse the running browser or relaunch it with the same profile:
 
-```bash
-br0wser profile create research
-br0wser --profile research --chrome-port 9223 --background open https://example.com
-br0wser --profile research --chrome-port 9223 info
-br0wser --profile research --chrome-port 9223 --page-url example.com eval "location.href"
-br0wser --profile research --chrome-port 9223 --page-url example.com focus
-```
+   ```bash
+   br0wser start research
+   ```
 
-Named profiles use dedicated directories under `~/.br0wser/profiles/` and are currently supported on macOS. Before page actions, br0wser confirms that the connected browser owns the profile directory. The check opens no tab. It verifies the directory, not the signed-in website account. A new profile may need sign-in.
+3. Run agent-browser commands in it. br0wser starts a stopped session on its own:
 
-`--background` is optional on macOS. It avoids asking Chrome to take focus when launching a headed browser or creating a page when none exists. It does not force Chrome to stay behind other apps. Later interactions need no flag. Existing browser launch settings stay in effect. Site popups and native dialogs may still take focus.
+   ```bash
+   br0wser research -- open https://example.com
+   br0wser research -- snapshot -i
+   br0wser research -- click @e3
+   br0wser research -- fill @e5 "query"
+   br0wser research -- wait --text "Results"
+   ```
 
-Put options before the command. An option after the command is an error.
+4. Reuse the session's current page with `open <url>`. Open another page with `tab new` only when you need two at once. Every new page is a window of its own in the background, so close the pages you opened with `tab close` when you're done with them.
 
-Without `--profile`, use the existing explicit `--user-data-dir` or endpoint workflow. Keep site-specific login, API access, and saved data instructions in the project skill.
+   A page that opens a tab or window itself brings Chrome to the front, so don't click links that open new tabs. Read the link's URL with `get attr <ref> href` and open it with `open` or `tab new`. Sign-in popups also come forward, which is fine while the user is signing in.
+5. When you finish, leave the session running for the next task or stop it with `br0wser stop <session>`. The profile keeps its logins either way.
 
-Open [the CLI reference](references/cli.md) for flags and commands. Open [workflows](references/workflows.md) for debugger sessions and troubleshooting.
+Codex's sandbox blocks the local connections every browser tool needs, so br0wser fails there with `operation not permitted`. Run br0wser commands outside the sandbox, with escalated permissions.
+
+Never run `agent-browser` directly. It would launch a browser that takes focus or attach to the wrong one. br0wser refuses agent-browser options that leave the session's browser, like `--session`, `--cdp`, `--headed`, `--profile`, `connect` and `window new`.
+
+## Sign-in and handoff
+
+When a site needs the user to sign in, finish MFA or check something:
+
+- On this Mac, run `br0wser focus <session>` to bring the page forward, ask the user to take over, and wait until they say they're done. Then continue in the same session.
+- From T3 Code in a browser, or from another machine, run `br0wser <session> -- dashboard start` and open `http://localhost:4848` in a T3 preview tab. The user can click and type in the page there.
+
+Native UI, like passkeys, file pickers and some `<select>` menus, doesn't show in the dashboard. Use `focus` on this Mac for those.
+
+Don't type passwords the user gave you in chat. Ask them to enter credentials themselves.
+
+## More
+
+- Several sessions at once, like parallel tests: give each its own name, like `app-1` to `app-8`. Each has its own Chrome and profile. Two sessions can't share a profile
+- An existing Chrome profile, like one a project already signed in: `br0wser start <session> --user-data-dir <path>` the first time
+- Playwright and other CDP clients: `br0wser start <session>` prints `endpoint=`. Connect to that, never to Chrome's own port, so new pages stay in the background
+- A browser a debugger started with a debugging port: `br0wser start <session> --attach <port>`
+
+Open [the CLI reference](references/cli.md) for every command and option. Open [workflows](references/workflows.md) for sign-in, the dashboard, parallel sessions, Playwright clients, debugger browsers and troubleshooting. agent-browser's own docs, with commands written for br0wser, are in [references/agent-browser](references/agent-browser/core.md): start with `core.md`, and use `commands.md` for every command and flag.
